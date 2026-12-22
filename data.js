@@ -49,6 +49,19 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // 数の選び肢のまちがいを n 個選ぶ。正解より小さいまちがいの個数を、取れる範囲で等しい確率で決める（そうしないと、正解がいつも大きさの真ん中になり「真ん中を選べば当たる」）。数でない・上下が足りないときは今までどおり a の先頭から
+  // 2027-01-02 より前の日の問題は、作ったときのまま（rankOn。QA の PINS が見張る）
+  let rankOn = true;
+  const numOf = (x) => { const m = String(x).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?/g); return m && m.length === 1 ? parseFloat(m[0]) : NaN; };
+  function pickByRank(R, ans, a, n) {
+    const x = numOf(ans), v = a.map(numOf);
+    if (rankOn && !isNaN(x) && a.length >= n && v.every((y) => !isNaN(y) && y !== x)) {
+      const lo = a.filter((_, i) => v[i] < x), hi = a.filter((_, i) => v[i] > x);
+      const min = Math.max(0, n - hi.length), max = Math.min(n, lo.length);
+      if (min <= max) { const r = ri(R, min, max); return [...lo.slice(0, r), ...hi.slice(0, n - r)]; }
+    }
+    return a.slice(0, n);
+  }
   const MEDIA = { hyou: "水位の表", yogo: "用語解説", joho: "川の情報", kimari: "情報の決まり" };
 
   // 水位の選び肢：やさしいは3つ、ふつう・むずかしいは4つ。むずかしいは答えのとなりのレベルを必ず入れる
@@ -89,13 +102,13 @@
       `気象庁の表では、${b}は${L(base + 1)}、その1つ${d > 0 ? "上" : "下"}の${L(st + 1)}は${LEVELS[st]}です。`, d > 0 ? upQ(b) : downQ(b)); };
 
   // 決まりの問題。ans：答え、ws：まちがいの選び肢の候補（やさしいは2つ、ほかは3つ使う）、sit：問いの言い方
-  function fact(col, sit, ans, ws) {
+  function fact(col, sit, ans, ws0, more = []) {
     return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = pickN(R, ws, lv === 0 ? 2 : 3);
+      const ws = rankOn ? [...ws0, ...more] : ws0, si = ri(R, 0, sit.length - 1), ds = pickByRank(R, ans, shuffle(R, ws), lv === 0 ? 2 : 3);
       return { type: "fact", media: MEDIA[col], q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` };
     };
   }
-  const F = (id, lv, col, src, name, look, key, why, sit, ans, ws) => ({ id, lv, a: -1, ans, grp: null, col, name, look, key, why, src: [src], make: fact(col, sit, ans, ws) });
+  const F = (id, lv, col, src, name, look, key, why, sit, ans, ws, more) => ({ id, lv, a: -1, ans, grp: null, col, name, look, key, why, src: [src], make: fact(col, sit, ans, ws, more) });
 
   const KINDS = [
     // ---- やさしい ----
@@ -131,7 +144,7 @@
     nbA("u3", 1, 2, 1, "避難判断水位はレベル3です。"),
     F("yoho4", 1, "kimari", "flood", "指定河川洪水予報の標題は4つ", "レベル2から5までです。", "指定河川洪水予報の標題は、レベル2からレベル5までの4つです。",
       "気象庁のページでは、指定河川洪水予報の標題は、氾濫注意報・氾濫警報・氾濫危険警報・氾濫特別警報/氾濫発生情報の4つです。",
-      ["指定河川洪水予報の標題は、いくつある？", "氾濫注意報から氾濫特別警報まで、洪水予報の標題はいくつ？", "洪水予報の標題の数は？"], "4つ", ["2つ", "3つ", "5つ", "6つ", "8つ"]),
+      ["指定河川洪水予報の標題は、いくつある？", "氾濫注意報から氾濫特別警報まで、洪水予報の標題はいくつ？", "洪水予報の標題の数は？"], "4つ", ["2つ", "3つ", "5つ", "6つ", "8つ"], ["1つ"]),
     F("shu2", 1, "kimari", "flood", "氾濫警報は指定河川洪水予報の標題", "「警報」が付く方です。", "氾濫警報は、指定河川洪水予報の標題（レベル3）です。",
       "気象庁のページでは、指定河川洪水予報の標題を、レベル2氾濫注意報・レベル3氾濫警報などとしています。",
       ["「氾濫警報」は、どの情報の標題？", "標題が「氾濫警報」になるのは、どの情報？", "「レベル3氾濫警報」を出すのは、どの情報？"], "指定河川洪水予報", ["水位到達情報", "大雨警報", "土砂災害警戒情報", "高潮警報", "竜巻注意情報"]),
@@ -176,6 +189,8 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
+    const dt = String(tag).match(/\d{4}-\d{2}-\d{2}/);
+    rankOn = !dt || dt[0] >= "2027-01-02";
     const p = k.make(rng(seedOf(tag)), k.lv);
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: k.grp ? GRP_WHY[k.grp] : "", src: k.src.map((s) => SRC[s]), ...p };
   }
