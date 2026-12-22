@@ -18,7 +18,7 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "hinan:2:0.2,l5:1:0.1,u3:0:2.0.1,shu2:2:4.0.3,t3:0:1.4.0,shu1:2:3.4.2,d3:0:0.3.2,y4:0:2.1.0;m2:1:0.3,t5:3:1.3,o2:1:3.0.4,l4:2:2.4.1,d5:0:2.0.1,t3:1:3.0.1,m4:1:2.1.4,d3:0:2.3.4;l5:0:0.2,u1:2:4.0,l4:2:2.4.0,o4:3:0.2.1,t4:3:4.0.1,o1:3:1.4.2,o3:3:3.0.4,toitsu:1:2.0.1"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINS = "hinan:2:0.2,l5:1:0.1,u3:0:2.0.1,shu2:2:4.0.3,t3:0:1.4.0,shu1:2:3.4.2,d3:0:0.3.2,y4:0:2.1.0;m2:1:0.3,t5:3:1.3,o2:1:3.0.4,l4:2:2.4.1,d5:0:2.0.1,t3:1:3.0.1,m4:1:2.1.4,d3:0:2.3.4;kazu:0:2.3,m2:3:3.2,u3:2:1.2.0,l4:0:4.0.2,y4:0:2.0.1,t4:1:4.1.0,o3:1:3.1.4,d3:0:0.4.2"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 川の水位の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：気象庁「指定河川洪水予報」https://www.jma.go.jp/jma/kishou/know/bosai/flood.html の「（参考）河川の水位について」（2026-11-28 に読んだ）
@@ -76,13 +76,14 @@ const SRC_RE = /^https:\/\/(www\.jma\.go\.jp\/jma\/kishou\/know\/bosai\/flood\.h
 }
 {
   // 今日の5問・上級の組み方（3年分）
-  const bad = [], cover = new Set(); let sameAsPrev = 0, prev = "";
+  const bad = [], cover = new Set(); let sameAsPrev = 0, prev = "", prevHk = [];
   const d0 = Date.parse("2026-11-24");
   for (let i = 0; i < 365 * 3; i++) {
     const d = new Date(d0 + i * 864e5).toISOString().slice(0, 10), dl = G.dailyTags(d), hl = G.hardTags(d);
     const dk = dl.map((t) => t.split("|")[0]), hk = hl.map((t) => t.split("|")[0]);
     if (dl.length !== 5 || new Set(dk).size !== 5 || dk.map((k) => G.BY[k].lv).join() !== "0,0,1,1,2") bad.push(d + " 今日");
-    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv !== 2) || hk.includes(dk[4])) bad.push(d + " 上級");
+    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv !== 2) || hk.includes(dk[4]) || (d > "2026-12-24" && prevHk.some((k) => hk.includes(k)))) bad.push(d + " 上級");
+    prevHk = hk;
     if (JSON.stringify(dl) !== JSON.stringify(G.dailyTags(d))) bad.push(d + " 同じにならない");
     if (dk.join() === prev) sameAsPrev++; prev = dk.join();
     if (i < 60) [...dk, ...hk].forEach((k) => cover.add(k));
@@ -105,8 +106,8 @@ const SRC_RE = /^https:\/\/(www\.jma\.go\.jp\/jma\/kishou\/know\/bosai\/flood\.h
   }
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-24 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-11-24", "2026-11-25", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-11-24・11-25・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-11-24", "2026-11-25", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-11-24・11-25・12-23）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
 }
 
 // ---- 2. ファイルの中身 ----
